@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "tsx watch index.ts",
     "build": "tsc -p tsconfig.build.json",
+    "web:build": "npm run build --prefix web",
     "start": "node dist/index.js",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -28,6 +29,7 @@
   "dependencies": {
     "@fastify/cookie": "^11.0.2",
     "@fastify/helmet": "^13.0.1",
+    "@fastify/static": "^11.0.0",
     "@prisma/adapter-pg": "^7.0.0",
     "@prisma/client": "^7.0.0",
     "amqplib": "^0.10.8",

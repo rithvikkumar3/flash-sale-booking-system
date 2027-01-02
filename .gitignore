@@ -7,4 +7,5 @@ coverage/
 .env.*
 !.env.example
 *.log
+*.tsbuildinfo
 k6/generated-fixture.json

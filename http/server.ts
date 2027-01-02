@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
+import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import {
   hasZodFastifySchemaValidationErrors,
@@ -10,6 +13,7 @@ import {
 } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { Env } from '../config/env.js';
+import type { SeatStreamHub } from '../providers/cache/seat-pubsub.js';
 import type { AuthService } from '../services/auth.service.js';
 import type { BookingService } from '../services/booking.service.js';
 import type { EventsService } from '../services/events.service.js';
@@ -20,6 +24,7 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerBookingRoutes } from './routes/bookings.js';
 import { registerEventRoutes } from './routes/events.js';
 import { registerPaymentRoutes } from './routes/payments.js';
+import { registerEventStreamRoutes } from './routes/stream.js';
 
 export interface ReadinessChecks {
   checkDb: () => Promise<boolean>;
@@ -34,6 +39,7 @@ export interface BuildServerDeps {
   eventsService?: EventsService;
   bookingService?: BookingService;
   paymentService?: PaymentService;
+  seatStreamHub?: SeatStreamHub;
   rateLimiter?: RateLimiter;
 }
 
@@ -211,12 +217,43 @@ export async function buildServer(deps: BuildServerDeps): Promise<FastifyInstanc
   }
   if (deps.eventsService) {
     registerEventRoutes(app, deps.eventsService, env);
+    if (deps.seatStreamHub) {
+      registerEventStreamRoutes(app, deps.eventsService, deps.seatStreamHub);
+    }
   }
   if (deps.bookingService) {
     registerBookingRoutes(app, deps.bookingService, env, deps.rateLimiter);
   }
   if (deps.paymentService) {
     registerPaymentRoutes(app, deps.paymentService, env, deps.rateLimiter);
+  }
+
+  const webDistDir = path.resolve(process.cwd(), 'web/dist');
+  if (fs.existsSync(path.join(webDistDir, 'index.html'))) {
+    await app.register(fastifyStatic, {
+      root: webDistDir,
+    });
+
+    const apiPrefixes = [
+      '/auth',
+      '/events',
+      '/admin',
+      '/bookings',
+      '/webhooks',
+      '/health',
+      '/ready',
+    ];
+    app.setNotFoundHandler((request, reply) => {
+      const isApiPath = apiPrefixes.some(
+        (prefix) => request.url === prefix || request.url.startsWith(`${prefix}/`),
+      );
+      if (request.method !== 'GET' || isApiPath) {
+        return reply.code(404).send({
+          error: { code: 'NOT_FOUND', message: 'Route not found' },
+        });
+      }
+      return reply.sendFile('index.html');
+    });
   }
 
   return app;

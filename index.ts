@@ -5,7 +5,7 @@ import { createRateLimiter } from './http/plugins/rate-limit.js';
 import { buildServer } from './http/server.js';
 import { createRedisEventsCache } from './providers/cache/events-cache.js';
 import { createRedisClient } from './providers/cache/redis.js';
-import { createRedisSeatPubSub } from './providers/cache/seat-pubsub.js';
+import { createRedisSeatPubSub, createSeatStreamHub } from './providers/cache/seat-pubsub.js';
 import { createEmailProvider } from './providers/email/index.js';
 import { FakePaymentProvider } from './providers/payment/fake-payment-provider.js';
 import { createRabbitMQClient } from './providers/queue/rabbitmq.js';
@@ -48,10 +48,12 @@ async function main(): Promise<void> {
   });
 
   let server: Awaited<ReturnType<typeof buildServer>> | null = null;
+  let seatStreamHub: ReturnType<typeof createSeatStreamHub> | null = null;
   let worker: WorkerHandle | null = null;
 
   if (env.RUN_MODE === 'api' || env.RUN_MODE === 'all') {
     const authService = new AuthService(db.pool, env);
+    const eventsCache = createRedisEventsCache(redis.client, logger);
     const eventsService = new EventsService(db.pool, eventsCache);
     const strategy = createBookingStrategy(env);
     const bookingService = new BookingService({
@@ -63,6 +65,7 @@ async function main(): Promise<void> {
       seatPubSub,
     });
     const rateLimiter = createRateLimiter({ redis: redis.client, env, logger });
+    seatStreamHub = createSeatStreamHub(redis.client, logger);
 
     server = await buildServer({
       env,
@@ -78,6 +81,7 @@ async function main(): Promise<void> {
       eventsService,
       bookingService,
       paymentService,
+      seatStreamHub,
       rateLimiter,
     });
     await server.listen({ port: env.PORT, host: '0.0.0.0' });
@@ -109,6 +113,7 @@ async function main(): Promise<void> {
       paymentProvider.stop();
       if (worker) await worker.stop();
       if (server) await server.close();
+      if (seatStreamHub) await seatStreamHub.close();
       await rabbitmq.disconnect();
       await redis.disconnect();
       await db.disconnect();
