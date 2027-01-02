@@ -1,0 +1,236 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  user
+  admin
+}
+
+enum SeatStatus {
+  AVAILABLE
+  HELD
+  BOOKED
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  EXPIRED
+  FAILED
+}
+
+enum PaymentStatus {
+  INITIATED
+  SUCCEEDED
+  FAILED
+  REFUND_PENDING
+  REFUNDED
+  REFUND_FAILED
+}
+
+enum IdempotencyStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum OutboxStatus {
+  PENDING
+  SENT
+}
+
+enum ProcessedMessageStatus {
+  PROCESSING
+  SENT
+  DEAD_LETTERED
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         UserRole @default(user)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  refreshTokens   RefreshToken[]
+  createdEvents   Event[]          @relation("EventCreator")
+  heldSeats       Seat[]           @relation("SeatHolder")
+  bookings        Booking[]
+  payments        Payment[]
+  idempotencyKeys IdempotencyKey[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  familyId     String    @map("family_id") @db.Uuid
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(6)
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+model Event {
+  id          String   @id @default(uuid()) @db.Uuid
+  title       String
+  description String   @default("")
+  startsAt    DateTime @map("starts_at") @db.Timestamptz(6)
+  createdBy   String   @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  creator  User      @relation("EventCreator", fields: [createdBy], references: [id])
+  seats    Seat[]
+  bookings Booking[]
+
+  @@index([startsAt])
+  @@map("events")
+}
+
+model Seat {
+  id              String     @id @default(uuid()) @db.Uuid
+  eventId         String     @map("event_id") @db.Uuid
+  section         String
+  row             String
+  number          Int
+  priceCents      Int        @map("price_cents")
+  status          SeatStatus @default(AVAILABLE)
+  heldByUserId    String?    @map("held_by_user_id") @db.Uuid
+  heldByBookingId String?    @map("held_by_booking_id") @db.Uuid
+  heldUntil       DateTime?  @map("held_until") @db.Timestamptz(6)
+  version         Int        @default(1)
+  updatedAt       DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  event          Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  heldByUser     User?     @relation("SeatHolder", fields: [heldByUserId], references: [id])
+  heldByBooking  Booking?  @relation("SeatCurrentHoldBooking", fields: [heldByBookingId], references: [id])
+  bookings       Booking[] @relation("BookingSeat")
+
+  @@unique([eventId, section, row, number])
+  @@index([eventId, status])
+  @@index([status, heldUntil])
+  @@map("seats")
+}
+
+model Booking {
+  id        String        @id @default(uuid()) @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  eventId   String        @map("event_id") @db.Uuid
+  seatId    String        @map("seat_id") @db.Uuid
+  status    BookingStatus @default(PENDING)
+  expiresAt DateTime      @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user      User      @relation(fields: [userId], references: [id])
+  event     Event     @relation(fields: [eventId], references: [id])
+  seat      Seat      @relation("BookingSeat", fields: [seatId], references: [id])
+  heldSeats Seat[]    @relation("SeatCurrentHoldBooking")
+  payments  Payment[]
+
+  @@index([userId, status, expiresAt])
+  @@index([seatId, status])
+  @@map("bookings")
+}
+
+model Payment {
+  id                String        @id @default(uuid()) @db.Uuid
+  bookingId         String        @map("booking_id") @db.Uuid
+  userId            String        @map("user_id") @db.Uuid
+  amountCents       Int           @map("amount_cents")
+  status            PaymentStatus @default(INITIATED)
+  providerPaymentId String?       @unique @map("provider_payment_id")
+  providerRefundId  String?       @unique @map("provider_refund_id")
+  refundAttempts    Int           @default(0) @map("refund_attempts")
+  nextRefundAt      DateTime?     @map("next_refund_at") @db.Timestamptz(6)
+  lastError         String?       @map("last_error")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  booking         Booking          @relation(fields: [bookingId], references: [id])
+  user            User             @relation(fields: [userId], references: [id])
+  events          PaymentEvent[]
+  idempotencyKeys IdempotencyKey[]
+
+  @@index([bookingId])
+  @@index([status, createdAt])
+  @@index([status, nextRefundAt])
+  @@map("payments")
+}
+
+model PaymentEvent {
+  id              String   @id @default(uuid()) @db.Uuid
+  providerEventId String   @unique @map("provider_event_id")
+  paymentId       String   @map("payment_id") @db.Uuid
+  eventType       String   @map("event_type")
+  payload         Json
+  receivedAt      DateTime @default(now()) @map("received_at") @db.Timestamptz(6)
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+  @@map("payment_events")
+}
+
+model IdempotencyKey {
+  id             String            @id @default(uuid()) @db.Uuid
+  userId         String            @map("user_id") @db.Uuid
+  endpoint       String
+  key            String
+  requestHash    String            @map("request_hash")
+  status         IdempotencyStatus @default(IN_PROGRESS)
+  paymentId      String?           @map("payment_id") @db.Uuid
+  responseStatus Int?              @map("response_status")
+  responseBody   Json?             @map("response_body")
+  lockedUntil    DateTime          @map("locked_until") @db.Timestamptz(6)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user    User     @relation(fields: [userId], references: [id])
+  payment Payment? @relation(fields: [paymentId], references: [id])
+
+  @@unique([userId, endpoint, key])
+  @@map("idempotency_keys")
+}
+
+model OutboxMessage {
+  id            String       @id @default(uuid()) @db.Uuid
+  aggregateType String       @map("aggregate_type")
+  aggregateId   String       @map("aggregate_id") @db.Uuid
+  eventType     String       @map("event_type")
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  leaseUntil    DateTime?    @map("lease_until") @db.Timestamptz(6)
+  sentAt        DateTime?    @map("sent_at") @db.Timestamptz(6)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status, leaseUntil, createdAt])
+  @@map("outbox_messages")
+}
+
+model ProcessedMessage {
+  messageId  String                 @id @map("message_id")
+  status     ProcessedMessageStatus @default(PROCESSING)
+  attempts   Int                    @default(0)
+  leaseUntil DateTime?              @map("lease_until") @db.Timestamptz(6)
+  lastError  String?                @map("last_error")
+  sentAt     DateTime?              @map("sent_at") @db.Timestamptz(6)
+  updatedAt  DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, leaseUntil])
+  @@map("processed_messages")
+}
