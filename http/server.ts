@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
@@ -59,8 +60,19 @@ const readyResponseSchema = z.object({
   }),
 });
 
+function hasPinoPretty(): boolean {
+  try {
+    const req = createRequire(import.meta.url);
+    req.resolve('pino-pretty');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function buildServer(deps: BuildServerDeps): Promise<FastifyInstance> {
   const { env, readiness } = deps;
+  const usePrettyLogs = env.NODE_ENV === 'development' && hasPinoPretty();
 
   const app = Fastify({
     bodyLimit: 1024 * 1024, // 1 MiB request size limit
@@ -88,7 +100,7 @@ export async function buildServer(deps: BuildServerDeps): Promise<FastifyInstanc
         ],
         censor: '[REDACTED]',
       },
-      ...(env.NODE_ENV === 'development'
+      ...(usePrettyLogs
         ? {
             transport: {
               target: 'pino-pretty',
