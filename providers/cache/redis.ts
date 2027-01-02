@@ -9,7 +9,10 @@ export interface RedisClientWrapper {
 
 export function createRedisClient(redisUrl: string, logger: Logger): RedisClientWrapper {
   const client = new Redis(redisUrl, {
-    maxRetriesPerRequest: 2,
+    maxRetriesPerRequest: 1,
+    enableOfflineQueue: false,
+    connectTimeout: 1500,
+    commandTimeout: 1000,
     enableReadyCheck: true,
     lazyConnect: false,
     retryStrategy(times) {
@@ -30,6 +33,29 @@ export function createRedisClient(redisUrl: string, logger: Logger): RedisClient
     client,
     ping: async () => {
       try {
+        if (client.status === 'connecting' || client.status === 'wait') {
+          await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => {
+              cleanup();
+              reject(new Error('Redis connect timeout'));
+            }, 1000);
+            const onReady = () => {
+              cleanup();
+              resolve();
+            };
+            const onError = (err: Error) => {
+              cleanup();
+              reject(err);
+            };
+            const cleanup = () => {
+              clearTimeout(timer);
+              client.off('ready', onReady);
+              client.off('error', onError);
+            };
+            client.once('ready', onReady);
+            client.once('error', onError);
+          });
+        }
         const res = await client.ping();
         return res === 'PONG';
       } catch {

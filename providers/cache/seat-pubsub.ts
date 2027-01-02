@@ -48,6 +48,7 @@ export function createSeatStreamHub(redis: Redis, logger: Logger): SeatStreamHub
 
     const sub = redis.duplicate({
       lazyConnect: false,
+      enableOfflineQueue: true,
       maxRetriesPerRequest: null,
     });
 
