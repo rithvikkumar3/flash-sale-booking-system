@@ -6,6 +6,7 @@ import { buildServer } from './http/server.js';
 import { createRedisEventsCache } from './providers/cache/events-cache.js';
 import { createRedisClient } from './providers/cache/redis.js';
 import { createRedisSeatPubSub } from './providers/cache/seat-pubsub.js';
+import { createEmailProvider } from './providers/email/index.js';
 import { FakePaymentProvider } from './providers/payment/fake-payment-provider.js';
 import { createRabbitMQClient } from './providers/queue/rabbitmq.js';
 import { AuthService } from './services/auth.service.js';
@@ -84,6 +85,7 @@ async function main(): Promise<void> {
   }
 
   if (env.RUN_MODE === 'worker' || env.RUN_MODE === 'all') {
+    const emailProvider = createEmailProvider(env);
     worker = await startWorker({
       pool: db.pool,
       env,
@@ -92,6 +94,8 @@ async function main(): Promise<void> {
       seatPubSub,
       paymentProvider,
       paymentService,
+      rabbitmq,
+      emailProvider,
     });
   }
 
