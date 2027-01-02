@@ -56,3 +56,15 @@ export class TooManyRequestsError extends AppError {
     this.retryAfterSeconds = retryAfterSeconds;
   }
 }
+
+export class IdempotencyInProgressError extends AppError {
+  public readonly retryAfterSeconds: number;
+
+  constructor(
+    retryAfterSeconds = 2,
+    message = 'Request with this Idempotency-Key is still in progress',
+  ) {
+    super(409, 'IDEMPOTENCY_IN_PROGRESS', message);
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
