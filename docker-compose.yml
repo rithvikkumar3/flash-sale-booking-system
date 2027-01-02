@@ -1,0 +1,97 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: flashsale
+    ports:
+      - '5432:5432'
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d flashsale']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - '6379:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    ports:
+      - '5672:5672'
+      - '15672:15672'
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - '1025:1025'
+      - '8025:8025'
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      APP_BASE_URL: http://localhost:3000
+      RUN_MODE: all
+      LOG_LEVEL: info
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/flashsale?schema=public
+      EXPERIMENT_DATABASE_URL: postgresql://postgres:postgres@postgres:5432/flashsale_experiment?schema=public
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      JWT_SECRET: dev-only-jwt-secret-change-me-at-least-32-chars
+      ACCESS_TOKEN_TTL: 15m
+      REFRESH_TOKEN_TTL: 7d
+      HOLD_TTL_SECONDS: 300
+      MAX_ACTIVE_HOLDS: 5
+      BOOKING_STRATEGY: conditional
+      NAIVE_DELAY_MS: 25
+      PAYMENT_WEBHOOK_SECRET: dev-only-webhook-secret-change-me
+      FAKE_PAYMENT_FAILURE_RATE: 0
+      FAKE_WEBHOOK_DROP_RATE: 0
+      FAKE_WEBHOOK_DUPLICATE_RATE: 0
+      FAKE_WEBHOOK_DELAY_MS: 100
+      PAYMENT_RECONCILE_AFTER_SECONDS: 60
+      OUTBOX_LEASE_SECONDS: 30
+      MAX_JOB_ATTEMPTS: 5
+      EMAIL_PROVIDER: smtp
+      EMAIL_FROM: tickets@flashsale.local
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      RATE_LIMIT_WINDOW_SECONDS: 60
+      RATE_LIMIT_MAX: 30
+      RATE_LIMIT_ENABLED: 'true'
+    ports:
+      - '3000:3000'
+    command: sh -c "npx prisma migrate deploy && node dist/index.js"
+
+volumes:
+  pg_data:
