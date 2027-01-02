@@ -11,9 +11,12 @@ import {
 import { z } from 'zod';
 import type { Env } from '../config/env.js';
 import type { AuthService } from '../services/auth.service.js';
+import type { BookingService } from '../services/booking.service.js';
 import type { EventsService } from '../services/events.service.js';
-import { AppError, TooManyRequestsError } from './errors.js';
+import { AppError, IdempotencyInProgressError, TooManyRequestsError } from './errors.js';
+import type { RateLimiter } from './plugins/rate-limit.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerBookingRoutes } from './routes/bookings.js';
 import { registerEventRoutes } from './routes/events.js';
 
 export interface ReadinessChecks {
@@ -27,6 +30,8 @@ export interface BuildServerDeps {
   readiness: ReadinessChecks;
   authService?: AuthService;
   eventsService?: EventsService;
+  bookingService?: BookingService;
+  rateLimiter?: RateLimiter;
 }
 
 const healthResponseSchema = z.object({
@@ -117,9 +122,9 @@ export async function buildServer(deps: BuildServerDeps): Promise<FastifyInstanc
       });
     }
 
-    if (err instanceof TooManyRequestsError) {
+    if (err instanceof TooManyRequestsError || err instanceof IdempotencyInProgressError) {
       reply.header('Retry-After', String(err.retryAfterSeconds));
-      return reply.code(429).send({
+      return reply.code(err.statusCode).send({
         error: {
           code: err.code,
           message: err.message,
@@ -199,10 +204,13 @@ export async function buildServer(deps: BuildServerDeps): Promise<FastifyInstanc
   );
 
   if (deps.authService) {
-    registerAuthRoutes(app, deps.authService, env);
+    registerAuthRoutes(app, deps.authService, env, deps.rateLimiter);
   }
   if (deps.eventsService) {
     registerEventRoutes(app, deps.eventsService, env);
+  }
+  if (deps.bookingService) {
+    registerBookingRoutes(app, deps.bookingService, env, deps.rateLimiter);
   }
 
   return app;

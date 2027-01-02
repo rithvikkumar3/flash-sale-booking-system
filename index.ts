@@ -1,12 +1,17 @@
 import pino from 'pino';
 import { initEnv } from './config/env.js';
 import { createDbClients, validateDatabaseSafety } from './db/client.js';
+import { createRateLimiter } from './http/plugins/rate-limit.js';
 import { buildServer } from './http/server.js';
 import { createRedisEventsCache } from './providers/cache/events-cache.js';
 import { createRedisClient } from './providers/cache/redis.js';
+import { createRedisSeatPubSub } from './providers/cache/seat-pubsub.js';
 import { createRabbitMQClient } from './providers/queue/rabbitmq.js';
 import { AuthService } from './services/auth.service.js';
+import { BookingService } from './services/booking.service.js';
 import { EventsService } from './services/events.service.js';
+import { IdempotencyService } from './services/idempotency.service.js';
+import { ConditionalBookingStrategy } from './services/strategies/conditional.js';
 import { startWorker, type WorkerHandle } from './worker/index.js';
 
 async function main(): Promise<void> {
@@ -33,6 +38,18 @@ async function main(): Promise<void> {
     const authService = new AuthService(db.pool, env);
     const eventsCache = createRedisEventsCache(redis.client, logger);
     const eventsService = new EventsService(db.pool, eventsCache);
+    const seatPubSub = createRedisSeatPubSub(redis.client, logger);
+    const idempotency = new IdempotencyService(db.pool);
+    const strategy = new ConditionalBookingStrategy();
+    const bookingService = new BookingService({
+      pool: db.pool,
+      env,
+      strategy,
+      idempotency,
+      eventsCache,
+      seatPubSub,
+    });
+    const rateLimiter = createRateLimiter({ redis: redis.client, env, logger });
 
     server = await buildServer({
       env,
@@ -46,6 +63,8 @@ async function main(): Promise<void> {
       },
       authService,
       eventsService,
+      bookingService,
+      rateLimiter,
     });
     await server.listen({ port: env.PORT, host: '0.0.0.0' });
     logger.info({ port: env.PORT, mode: env.RUN_MODE }, 'HTTP server listening');
