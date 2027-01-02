@@ -11,7 +11,7 @@ import { AuthService } from './services/auth.service.js';
 import { BookingService } from './services/booking.service.js';
 import { EventsService } from './services/events.service.js';
 import { IdempotencyService } from './services/idempotency.service.js';
-import { ConditionalBookingStrategy } from './services/strategies/conditional.js';
+import { createBookingStrategy } from './services/strategies/index.js';
 import { startWorker, type WorkerHandle } from './worker/index.js';
 
 async function main(): Promise<void> {
@@ -40,7 +40,7 @@ async function main(): Promise<void> {
     const eventsService = new EventsService(db.pool, eventsCache);
     const seatPubSub = createRedisSeatPubSub(redis.client, logger);
     const idempotency = new IdempotencyService(db.pool);
-    const strategy = new ConditionalBookingStrategy();
+    const strategy = createBookingStrategy(env);
     const bookingService = new BookingService({
       pool: db.pool,
       env,
