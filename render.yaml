@@ -1,0 +1,71 @@
+# Render Blueprint (Free tier single-service default: RUN_MODE=all)
+# For paid tier separation, split into two services from the same Docker image:
+#   1) web service with RUN_MODE=api
+#   2) background worker service with RUN_MODE=worker
+services:
+  - type: web
+    name: flash-sale-booking-system
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    dockerCommand: sh -c "npx prisma migrate deploy && node dist/index.js"
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: '3000'
+      - key: APP_BASE_URL
+        sync: false # https://<your-app>.onrender.com
+      - key: RUN_MODE
+        value: all
+      - key: LOG_LEVEL
+        value: info
+      - key: DATABASE_URL
+        sync: false # Neon pooled/direct Postgres URL
+      - key: REDIS_URL
+        sync: false # Upstash rediss:// URL
+      - key: RABBITMQ_URL
+        sync: false # CloudAMQP amqps:// URL
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ACCESS_TOKEN_TTL
+        value: 15m
+      - key: REFRESH_TOKEN_TTL
+        value: 7d
+      - key: HOLD_TTL_SECONDS
+        value: '300'
+      - key: MAX_ACTIVE_HOLDS
+        value: '5'
+      - key: BOOKING_STRATEGY
+        value: conditional
+      - key: PAYMENT_WEBHOOK_SECRET
+        generateValue: true
+      - key: FAKE_PAYMENT_FAILURE_RATE
+        value: '0'
+      - key: FAKE_WEBHOOK_DROP_RATE
+        value: '0'
+      - key: FAKE_WEBHOOK_DUPLICATE_RATE
+        value: '0'
+      - key: FAKE_WEBHOOK_DELAY_MS
+        value: '100'
+      - key: PAYMENT_RECONCILE_AFTER_SECONDS
+        value: '60'
+      - key: OUTBOX_LEASE_SECONDS
+        value: '30'
+      - key: MAX_JOB_ATTEMPTS
+        value: '5'
+      - key: EMAIL_PROVIDER
+        value: http
+      - key: EMAIL_FROM
+        sync: false
+      - key: EMAIL_API_URL
+        value: https://api.resend.com/emails
+      - key: EMAIL_API_KEY
+        sync: false
+      - key: RATE_LIMIT_WINDOW_SECONDS
+        value: '60'
+      - key: RATE_LIMIT_MAX
+        value: '30'
+      - key: RATE_LIMIT_ENABLED
+        value: 'true'
