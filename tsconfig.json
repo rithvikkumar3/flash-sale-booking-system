@@ -26,6 +26,7 @@
     "providers/**/*.ts",
     "services/**/*.ts",
     "worker/**/*.ts",
+    "k6/**/*.ts",
     "tests/**/*.ts"
   ],
   "exclude": ["node_modules", "dist", "web", "db/generated"]

@@ -19,6 +19,8 @@
     "db:migrate:deploy": "prisma migrate deploy",
     "db:experiment:setup": "tsx db/setup-experiment-db.ts",
     "db:seed:admin": "tsx db/seed-admin.ts",
+    "experiment:prepare": "tsx k6/prepare-experiment.ts",
+    "experiment:verify": "tsx k6/verify-experiment.ts",
     "test": "vitest run",
     "test:unit": "vitest run --project=unit",
     "test:integration": "vitest run --project=integration"

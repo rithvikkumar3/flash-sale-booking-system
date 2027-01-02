@@ -4,7 +4,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'node_modules/**', 'db/generated/**', 'web/dist/**'],
+    ignores: ['dist/**', 'node_modules/**', 'db/generated/**', 'web/dist/**', 'k6/hold-race.js'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
