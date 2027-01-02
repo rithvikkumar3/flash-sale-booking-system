@@ -5,6 +5,7 @@ import type { Env } from '../../config/env.js';
 import type { AuthService } from '../../services/auth.service.js';
 import { UnauthorizedError } from '../errors.js';
 import { createAuthenticateHook } from '../plugins/auth.js';
+import type { RateLimiter } from '../plugins/rate-limit.js';
 
 export const REFRESH_COOKIE_NAME = 'refresh_token';
 
@@ -25,9 +26,15 @@ const authResponseSchema = z.object({
   accessToken: z.string(),
 });
 
-export function registerAuthRoutes(app: FastifyInstance, authService: AuthService, env: Env): void {
+export function registerAuthRoutes(
+  app: FastifyInstance,
+  authService: AuthService,
+  env: Env,
+  rateLimiter?: RateLimiter,
+): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
   const authenticate = createAuthenticateHook(env);
+  const authRatePre = (key: string) => (rateLimiter ? [rateLimiter.authPreHandler(key)] : []);
 
   function setRefreshCookie(
     reply: {
@@ -58,6 +65,7 @@ export function registerAuthRoutes(app: FastifyInstance, authService: AuthServic
   typed.post(
     '/auth/signup',
     {
+      preHandler: authRatePre('signup'),
       schema: {
         body: credentialsSchema,
         response: {
@@ -78,6 +86,7 @@ export function registerAuthRoutes(app: FastifyInstance, authService: AuthServic
   typed.post(
     '/auth/login',
     {
+      preHandler: authRatePre('login'),
       schema: {
         body: credentialsSchema,
         response: {
@@ -98,6 +107,7 @@ export function registerAuthRoutes(app: FastifyInstance, authService: AuthServic
   typed.post(
     '/auth/refresh',
     {
+      preHandler: authRatePre('refresh'),
       schema: {
         response: {
           200: authResponseSchema,
