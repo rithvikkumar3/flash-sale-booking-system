@@ -1,0 +1,8 @@
+node_modules
+web/node_modules
+dist
+db/generated
+web/dist
+coverage
+.env
+k6/generated-fixture.json
