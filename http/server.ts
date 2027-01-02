@@ -13,11 +13,13 @@ import type { Env } from '../config/env.js';
 import type { AuthService } from '../services/auth.service.js';
 import type { BookingService } from '../services/booking.service.js';
 import type { EventsService } from '../services/events.service.js';
+import type { PaymentService } from '../services/payment.service.js';
 import { AppError, IdempotencyInProgressError, TooManyRequestsError } from './errors.js';
 import type { RateLimiter } from './plugins/rate-limit.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerBookingRoutes } from './routes/bookings.js';
 import { registerEventRoutes } from './routes/events.js';
+import { registerPaymentRoutes } from './routes/payments.js';
 
 export interface ReadinessChecks {
   checkDb: () => Promise<boolean>;
@@ -31,6 +33,7 @@ export interface BuildServerDeps {
   authService?: AuthService;
   eventsService?: EventsService;
   bookingService?: BookingService;
+  paymentService?: PaymentService;
   rateLimiter?: RateLimiter;
 }
 
@@ -211,6 +214,9 @@ export async function buildServer(deps: BuildServerDeps): Promise<FastifyInstanc
   }
   if (deps.bookingService) {
     registerBookingRoutes(app, deps.bookingService, env, deps.rateLimiter);
+  }
+  if (deps.paymentService) {
+    registerPaymentRoutes(app, deps.paymentService, env, deps.rateLimiter);
   }
 
   return app;
