@@ -1,0 +1,85 @@
+import pino from 'pino';
+import { initEnv } from './config/env.js';
+import { createDbClients, validateDatabaseSafety } from './db/client.js';
+import { buildServer } from './http/server.js';
+import { createRedisEventsCache } from './providers/cache/events-cache.js';
+import { createRedisClient } from './providers/cache/redis.js';
+import { createRabbitMQClient } from './providers/queue/rabbitmq.js';
+import { AuthService } from './services/auth.service.js';
+import { EventsService } from './services/events.service.js';
+import { startWorker, type WorkerHandle } from './worker/index.js';
+
+async function main(): Promise<void> {
+  const env = initEnv();
+  const logger = pino({
+    level: env.LOG_LEVEL,
+    redact: {
+      paths: ['*.password', '*.token', '*.secret', 'DATABASE_URL', 'REDIS_URL', 'RABBITMQ_URL'],
+      censor: '[REDACTED]',
+    },
+  });
+
+  const db = createDbClients(env.DATABASE_URL);
+  await db.pool.query('SELECT 1');
+  await validateDatabaseSafety(db.pool, env);
+
+  const redis = createRedisClient(env.REDIS_URL, logger);
+  const rabbitmq = createRabbitMQClient(env.RABBITMQ_URL, logger);
+
+  let server: Awaited<ReturnType<typeof buildServer>> | null = null;
+  let worker: WorkerHandle | null = null;
+
+  if (env.RUN_MODE === 'api' || env.RUN_MODE === 'all') {
+    const authService = new AuthService(db.pool, env);
+    const eventsCache = createRedisEventsCache(redis.client, logger);
+    const eventsService = new EventsService(db.pool, eventsCache);
+
+    server = await buildServer({
+      env,
+      readiness: {
+        checkDb: async () => {
+          await db.pool.query('SELECT 1');
+          return true;
+        },
+        checkRedis: () => redis.ping(),
+        checkRabbitMq: () => rabbitmq.ping(),
+      },
+      authService,
+      eventsService,
+    });
+    await server.listen({ port: env.PORT, host: '0.0.0.0' });
+    logger.info({ port: env.PORT, mode: env.RUN_MODE }, 'HTTP server listening');
+  }
+
+  if (env.RUN_MODE === 'worker' || env.RUN_MODE === 'all') {
+    worker = await startWorker(logger);
+  }
+
+  let shuttingDown = false;
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info({ signal }, 'Graceful shutdown initiated');
+
+    try {
+      if (worker) await worker.stop();
+      if (server) await server.close();
+      await rabbitmq.disconnect();
+      await redis.disconnect();
+      await db.disconnect();
+      logger.info('Shutdown complete');
+      process.exit(0);
+    } catch (err) {
+      logger.error({ err }, 'Error during shutdown');
+      process.exit(1);
+    }
+  };
+
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+}
+
+main().catch((err: unknown) => {
+  console.error('Startup failed:', err);
+  process.exit(1);
+});
